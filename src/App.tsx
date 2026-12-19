@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/BottomNav';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -23,23 +23,51 @@ import {
   UserProfile,
 } from './types/booking';
 import {
+  addDaysIso,
+  applyLiveScheduleAndSeats,
+  getKenyaNow,
   loadBookings,
   loadUserProfile,
   saveBooking,
   saveUserProfile,
   searchTrips,
 } from './utils/bookingLogic';
+import {
+  SeoRouteEntry,
+  findRouteByPathname,
+  routeToSlug,
+  updatePageSeoMeta,
+} from './utils/seoData';
+
+const DEFAULT_TITLE = 'Dreamline Express — Online Bus Booking';
+const DEFAULT_DESCRIPTION =
+  'Book intercity bus tickets across Kenya with Dreamline Express powered by Travler and Voltic. Search live departure times, select VIP, Business, or Normal seats, and print e-tickets.';
+
+function getInitialRouteState(): { screen: AppScreen; from: string; to: string } {
+  if (typeof window === 'undefined') {
+    return { screen: 'home', from: '', to: '' };
+  }
+  const matched = findRouteByPathname(window.location.pathname);
+  if (matched) {
+    return { screen: 'results', from: matched.origin, to: matched.destination };
+  }
+  return { screen: 'home', from: '', to: '' };
+}
 
 export default function App() {
-  const [screen, setScreen] = useState<AppScreen>('home');
+  const initialRoute = useMemo(() => getInitialRouteState(), []);
+  const [screen, setScreen] = useState<AppScreen>(initialRoute.screen);
   const [language, setLanguage] = useState<'EN' | 'SW'>('EN');
 
-  const [searchQuery, setSearchQuery] = useState<SearchQuery>({
-    tripType: 'one-way',
-    from: '',
-    to: '',
-    travelDate: '2026-12-13',
-    returnDate: '2026-12-15',
+  const [searchQuery, setSearchQuery] = useState<SearchQuery>(() => {
+    const today = getKenyaNow().isoDate;
+    return {
+      tripType: 'one-way',
+      from: initialRoute.from,
+      to: initialRoute.to,
+      travelDate: today,
+      returnDate: addDaysIso(today, 2),
+    };
   });
 
   const [activeTripForSeats, setActiveTripForSeats] = useState<BusTrip | null>(null);
@@ -65,20 +93,86 @@ export default function App() {
     window.setTimeout(() => setToastMsg(null), 3200);
   };
 
-  const resultsTrips = useMemo(
-    () => searchTrips(searchQuery.from, searchQuery.to),
-    [searchQuery.from, searchQuery.to]
-  );
+  useEffect(() => {
+    const handlePopState = () => {
+      const matched = findRouteByPathname(window.location.pathname);
+      if (matched) {
+        setSearchQuery((prev) => ({
+          ...prev,
+          from: matched.origin,
+          to: matched.destination,
+          boardingPoint: '',
+          droppingPoint: '',
+        }));
+        setScreen('results');
+      } else {
+        setScreen('home');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
-  // Seats already booked for a trip on the same travelDate in localStorage
+  useEffect(() => {
+    if (screen === 'results' && searchQuery.from.trim() && searchQuery.to.trim()) {
+      const slug = routeToSlug(searchQuery.from, searchQuery.to);
+      updatePageSeoMeta({
+        title: `${searchQuery.from} to ${searchQuery.to} Bus Tickets & Times — Dreamline Express`,
+        description: `Check live departure times, seat availability, and fares for buses from ${searchQuery.from} to ${searchQuery.to} with Dreamline Express. Book VIP, Business, or Normal seats online.`,
+        path: `/${slug}`,
+      });
+    } else {
+      updatePageSeoMeta({
+        title: DEFAULT_TITLE,
+        description: DEFAULT_DESCRIPTION,
+        path: '/',
+      });
+    }
+  }, [screen, searchQuery.from, searchQuery.to]);
+
+  const resultsTrips = useMemo(() => {
+    const baseTrips = searchTrips(searchQuery.from, searchQuery.to);
+    return applyLiveScheduleAndSeats(baseTrips, searchQuery.travelDate);
+  }, [searchQuery.from, searchQuery.to, searchQuery.travelDate]);
+
   const getExtraBookedSeatsForTrip = (tripId: string): string[] => {
     return bookings
       .filter((b) => b.trip.id === tripId && b.travelDate === searchQuery.travelDate)
       .flatMap((b) => b.passengers.map((p) => p.seatLabel));
   };
 
+  const pushPath = (path: string) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+  };
+
   const handleNavigate = (nextScreen: AppScreen) => {
+    if (nextScreen === 'home') {
+      pushPath('/');
+    }
     setScreen(nextScreen);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSearchSubmit = () => {
+    if (searchQuery.from.trim() && searchQuery.to.trim()) {
+      pushPath(`/${routeToSlug(searchQuery.from, searchQuery.to)}`);
+    }
+    setScreen('results');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectSeoRoute = (route: SeoRouteEntry) => {
+    setSearchQuery((prev) => ({
+      ...prev,
+      from: route.origin,
+      to: route.destination,
+      boardingPoint: '',
+      droppingPoint: '',
+    }));
+    pushPath(route.path);
+    setScreen('results');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -115,7 +209,8 @@ export default function App() {
           <HomeView
             searchQuery={searchQuery}
             onChangeSearch={setSearchQuery}
-            onSearchSubmit={() => handleNavigate('results')}
+            onSearchSubmit={handleSearchSubmit}
+            onSelectSeoRoute={handleSelectSeoRoute}
             onShowAppToast={(store) =>
               showToast(`Dreamline & Travler mobile app is available on ${store}.`)
             }
@@ -124,10 +219,16 @@ export default function App() {
 
         {screen === 'results' && (
           <SearchResultsView
+            key={`${searchQuery.from.toLowerCase()}-${searchQuery.to.toLowerCase()}`}
             searchQuery={searchQuery}
             trips={resultsTrips}
             onBack={() => handleNavigate('home')}
-            onUpdateSearch={setSearchQuery}
+            onUpdateSearch={(next) => {
+              if (next.from.trim() && next.to.trim()) {
+                pushPath(`/${routeToSlug(next.from, next.to)}`);
+              }
+              setSearchQuery(next);
+            }}
             onSelectTrip={(trip) => setActiveTripForSeats(trip)}
           />
         )}

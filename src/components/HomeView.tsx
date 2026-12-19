@@ -18,20 +18,25 @@ import { PROMO_SLIDES, TOP_ROUTES_TOWNS, getPointsForTown } from '../data/dreaml
 import { SearchQuery } from '../types/booking';
 import {
   CUSTOM_POINT_VALUE,
+  addDaysIso,
   filterTownSuggestions,
   formatDisplayDate,
+  getKenyaNow,
 } from '../utils/bookingLogic';
+import { SeoRouteEntry } from '../utils/seoData';
 import {
   AppStoreBadge,
   DreamlineLogo,
   GooglePlayBadge,
   TravlerLogo,
 } from './BrandLogos';
+import { SeoAccordion } from './SeoAccordion';
 
 interface HomeViewProps {
   searchQuery: SearchQuery;
   onChangeSearch: (next: SearchQuery) => void;
   onSearchSubmit: () => void;
+  onSelectSeoRoute?: (route: SeoRouteEntry) => void;
   onShowAppToast: (store: 'Google Play' | 'App Store') => void;
 }
 
@@ -39,8 +44,10 @@ export function HomeView({
   searchQuery,
   onChangeSearch,
   onSearchSubmit,
+  onSelectSeoRoute,
   onShowAppToast,
 }: HomeViewProps) {
+  const todayIso = getKenyaNow().isoDate;
   const [fromOpen, setFromOpen] = useState(false);
   const [toOpen, setToOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -378,9 +385,19 @@ export function HomeView({
                         id="search-travel-date"
                         type="date"
                         value={searchQuery.travelDate}
-                        onChange={(e) =>
-                          onChangeSearch({ ...searchQuery, travelDate: e.target.value })
-                        }
+                        min={todayIso}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          const nextReturn =
+                            searchQuery.returnDate && searchQuery.returnDate < nextDate
+                              ? addDaysIso(nextDate, 2)
+                              : searchQuery.returnDate;
+                          onChangeSearch({
+                            ...searchQuery,
+                            travelDate: nextDate,
+                            returnDate: nextReturn,
+                          });
+                        }}
                         className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
                         aria-label="Travel Date"
                       />
@@ -757,6 +774,9 @@ export function HomeView({
             <AppStoreBadge onClick={() => onShowAppToast('App Store')} />
           </div>
         </section>
+
+        {/* Closed-by-default collapsible Q&A and full crawlable routes directory */}
+        <SeoAccordion onSelectRoute={onSelectSeoRoute} />
       </div>
     </div>
   );

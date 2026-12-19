@@ -1,7 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Bus, MapPin, Clock, ChevronDown, Star, X } from 'lucide-react';
 import { BusTrip, DepartureWindow, SearchQuery } from '../types/booking';
-import { filterTownSuggestions, filterTrips, formatKes } from '../utils/bookingLogic';
+import {
+  addDaysIso,
+  filterTownSuggestions,
+  filterTrips,
+  formatKes,
+  getKenyaNow,
+} from '../utils/bookingLogic';
 import { DreamlineLogo } from './BrandLogos';
 
 interface SearchResultsViewProps {
@@ -19,6 +25,7 @@ export function SearchResultsView({
   onUpdateSearch,
   onSelectTrip,
 }: SearchResultsViewProps) {
+  const todayIso = getKenyaNow().isoDate;
   const allBoardingPoints = useMemo(() => {
     const set = new Set<string>();
     trips.forEach((t) => t.boardingPoints.forEach((p) => set.add(p)));
@@ -213,7 +220,29 @@ export function SearchResultsView({
           </span>
         </div>
 
-        {filteredTrips.length === 0 ? (
+        {trips.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <p className="text-sm font-bold text-slate-900">
+              No remaining departures for this date
+            </p>
+            <p className="text-xs text-slate-600 max-w-md mx-auto">
+              All scheduled coaches for {searchQuery.travelDate} have already departed (East Africa Time). Check tomorrow&apos;s departures to see every available bus.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                const tomorrow = addDaysIso(todayIso, 1);
+                onUpdateSearch({ ...searchQuery, travelDate: tomorrow });
+                setBoardingFilter('all');
+                setDroppingFilter('all');
+                setDepartureWindow('all');
+              }}
+              className="px-5 py-2.5 rounded-full bg-[#B92B27] hover:bg-[#991B1B] text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Check Tomorrow&apos;s Buses
+            </button>
+          </div>
+        ) : filteredTrips.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
             <p className="text-sm font-semibold text-slate-800">
               No coaches match your selected filters.
@@ -401,6 +430,7 @@ export function SearchResultsView({
                 </label>
                 <input
                   type="date"
+                  min={todayIso}
                   value={draftQuery.travelDate}
                   onChange={(e) =>
                     setDraftQuery({ ...draftQuery, travelDate: e.target.value })

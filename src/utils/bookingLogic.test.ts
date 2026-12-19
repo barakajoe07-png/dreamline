@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   WHATSAPP_BOOKING_NUMBER,
+  addDaysIso,
+  applyLiveScheduleAndSeats,
+  buildDynamicBookedSeats,
   buildWhatsAppBookingUrl,
   calculateSeatsTotal,
   filterTownSuggestions,
@@ -10,9 +13,15 @@ import {
   formatKes,
   formatWhatsAppRequisition,
   generateBookingRef,
+  parseTimeToMinutes,
   searchTrips,
   validatePassengerAndContactForm,
 } from './bookingLogic';
+import {
+  ALL_SEO_ROUTES,
+  findRouteByPathname,
+  routeToSlug,
+} from './seoData';
 import { buildSeatsForTrip, getPointsForTown, NAIROBI_MOMBASA_TRIPS } from '../data/dreamlineData';
 
 test('searchTrips returns exact 9 Nairobi to Mombasa coaches', () => {
@@ -156,4 +165,81 @@ test('formatWhatsAppRequisition and buildWhatsAppBookingUrl include borders, cus
   assert.ok(url.startsWith(`https://wa.me/${WHATSAPP_BOOKING_NUMBER}?text=`));
   assert.equal(WHATSAPP_BOOKING_NUMBER, '254710492539');
   assert.ok(decodeURIComponent(url.split('?text=')[1]).includes('Shell Station, Syokimau Gate'));
+});
+
+test('parseTimeToMinutes and addDaysIso handle 12-hour times and calendar rollover', () => {
+  assert.equal(parseTimeToMinutes('12:00 AM'), 0);
+  assert.equal(parseTimeToMinutes('08:00 AM'), 480);
+  assert.equal(parseTimeToMinutes('12:30 PM'), 750);
+  assert.equal(parseTimeToMinutes('09:20 PM'), 1280);
+  assert.equal(addDaysIso('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDaysIso('2026-12-19', 2), '2026-12-21');
+});
+
+test('buildDynamicBookedSeats keeps 9-24 seats open, exactly 1 VIP booked, and adjacent pair open', () => {
+  const vipLabels = new Set(['V1', 'V2', 'V3', 'V4', 'V5', 'V6']);
+  const now = { isoDate: '2026-12-19', minutesSinceMidnight: 12 * 60 };
+
+  for (const trip of NAIROBI_MOMBASA_TRIPS) {
+    const res = buildDynamicBookedSeats(trip.id, trip.departureTime, '2026-12-19', now);
+    assert.ok(
+      res.seatsLeft >= 9 && res.seatsLeft <= 24,
+      `Expected 9..24 seatsLeft for ${trip.id}, got ${res.seatsLeft}`
+    );
+
+    const bookedVips = res.bookedSeatLabels.filter((s) => vipLabels.has(s));
+    assert.equal(bookedVips.length, 1, `Expected exactly 1 VIP booked for ${trip.id}`);
+
+    const bookedSet = new Set(res.bookedSeatLabels);
+    let hasAdjacentPair = false;
+    for (let n = 1; n <= 37; n += 2) {
+      if (!bookedSet.has(String(n)) && !bookedSet.has(String(n + 1))) {
+        hasAdjacentPair = true;
+        break;
+      }
+    }
+    assert.ok(hasAdjacentPair, `Expected at least one adjacent pair open for ${trip.id}`);
+  }
+
+  const soon = buildDynamicBookedSeats('trip-time', '01:00 PM', '2026-12-19', now);
+  const later = buildDynamicBookedSeats('trip-time', '01:00 PM', '2026-12-22', now);
+  assert.ok(soon.seatsLeft >= 9 && soon.seatsLeft <= 12);
+  assert.ok(later.seatsLeft >= 15 && later.seatsLeft <= 24);
+});
+
+test('applyLiveScheduleAndSeats removes passed trips today, sorts chronologically, and returns all tomorrow', () => {
+  const midday = { isoDate: '2026-12-19', minutesSinceMidnight: 15 * 60 };
+  const todayTrips = applyLiveScheduleAndSeats(NAIROBI_MOMBASA_TRIPS, '2026-12-19', midday);
+  assert.ok(todayTrips.length > 0 && todayTrips.length < NAIROBI_MOMBASA_TRIPS.length);
+  for (let i = 0; i < todayTrips.length; i++) {
+    assert.ok(parseTimeToMinutes(todayTrips[i].departureTime) > midday.minutesSinceMidnight);
+    if (i > 0) {
+      assert.ok(
+        parseTimeToMinutes(todayTrips[i].departureTime) >=
+          parseTimeToMinutes(todayTrips[i - 1].departureTime)
+      );
+    }
+    assert.ok(todayTrips[i].seatsLeft >= 9 && todayTrips[i].seatsLeft <= 24);
+  }
+
+  const pastTrips = applyLiveScheduleAndSeats(NAIROBI_MOMBASA_TRIPS, '2026-12-18', midday);
+  assert.equal(pastTrips.length, 0);
+
+  const lateNight = { isoDate: '2026-12-19', minutesSinceMidnight: 23 * 60 + 30 };
+  const lateTrips = applyLiveScheduleAndSeats(NAIROBI_MOMBASA_TRIPS, '2026-12-19', lateNight);
+  assert.equal(lateTrips.length, 0);
+
+  const tomorrowTrips = applyLiveScheduleAndSeats(NAIROBI_MOMBASA_TRIPS, '2026-12-20', lateNight);
+  assert.equal(tomorrowTrips.length, NAIROBI_MOMBASA_TRIPS.length);
+});
+
+test('SEO route slugs and pathname matching resolve catalog and arbitrary routes', () => {
+  assert.equal(routeToSlug('Nairobi', 'Mombasa'), 'nairobi-to-mombasa');
+  assert.ok(ALL_SEO_ROUTES.length > 40);
+  const matched = findRouteByPathname('/nairobi-to-mombasa');
+  assert.ok(matched && matched.origin === 'Nairobi' && matched.destination === 'Mombasa');
+
+  const fallback = findRouteByPathname('/kisumu-to-kampala');
+  assert.ok(fallback && fallback.origin === 'Kisumu' && fallback.destination === 'Kampala');
+  assert.equal(findRouteByPathname('/'), null);
 });

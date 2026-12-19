@@ -7,8 +7,6 @@ import {
   X,
   Printer,
   MessageCircle,
-  Copy,
-  Check,
   ExternalLink,
 } from 'lucide-react';
 import {
@@ -90,9 +88,7 @@ export function PassengerInfoView({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busInfoOpen, setBusInfoOpen] = useState(false);
   const [confirmedRecord, setConfirmedRecord] = useState<BookingRecord | null>(null);
-  const [whatsAppMessage, setWhatsAppMessage] = useState('');
   const [whatsAppUrl, setWhatsAppUrl] = useState('');
-  const [copied, setCopied] = useState(false);
 
   const totalAmount = passengers.reduce((sum, p) => sum + p.price, 0);
 
@@ -162,7 +158,6 @@ export function PassengerInfoView({
       status: 'Confirmed',
     };
 
-    setWhatsAppMessage(message);
     setWhatsAppUrl(url);
     setConfirmedRecord(record);
     onBookingConfirmed(record);
@@ -178,109 +173,50 @@ export function PassengerInfoView({
     document.body.removeChild(link);
   };
 
-  const handleCopyMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(whatsAppMessage);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      // Fallback for restricted clipboard contexts
-      const textarea = document.createElement('textarea');
-      textarea.value = whatsAppMessage;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      try {
-        document.execCommand('copy');
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2200);
-      } finally {
-        document.body.removeChild(textarea);
-      }
-    }
-  };
-
   if (confirmedRecord) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-8 pb-24 md:pb-12">
-        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-5 md:p-6 space-y-4">
-          <div className="text-center space-y-1.5">
+      <div className="max-w-lg mx-auto px-4 py-10 pb-24 md:pb-12">
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-6 space-y-5 text-center">
+          <div className="space-y-2">
             <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              WhatsApp Requisition Ready
-            </p>
-            <h1 className="text-2xl font-extrabold text-slate-900">
-              Ref: <span className="font-mono-num">{confirmedRecord.bookingRef}</span>
+            <h1 className="text-xl font-extrabold text-slate-900">
+              Opening WhatsApp
             </h1>
-            <p className="text-xs md:text-sm text-slate-600 max-w-md mx-auto">
-              Your booking request for {trip.from} to {trip.to} on {formatDisplayDate(travelDate)}{' '}
-              has been formatted for WhatsApp (<span className="font-semibold">+{WHATSAPP_BOOKING_NUMBER}</span>).
+            <p className="text-xs font-semibold text-emerald-700">
+              Ref: <span className="font-mono-num">{confirmedRecord.bookingRef}</span>
+            </p>
+            <p className="text-xs text-slate-600">
+              {trip.from} to {trip.to} · {formatDisplayDate(travelDate)} · {trip.departureTime}
             </p>
           </div>
 
-          {/* Primary WhatsApp Launch Button */}
+          <a
+            id="open-whatsapp-link"
+            href={whatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full h-12 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors"
+          >
+            <MessageCircle className="w-5 h-5" />
+            <span>Open in WhatsApp</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+          </a>
+
           <div className="flex flex-col sm:flex-row gap-2.5">
-            <a
-              id="open-whatsapp-link"
-              href={whatsAppUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 h-12 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors"
-            >
-              <MessageCircle className="w-5 h-5" />
-              <span>Open in WhatsApp</span>
-              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-            </a>
-
-            <button
-              type="button"
-              onClick={handleCopyMessage}
-              className="sm:w-44 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-600" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>Copy Message</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Formatted Message Preview */}
-          <div className="rounded-xl border border-emerald-200 bg-[#E7F8ED] p-4 space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-              <span>Formatted WhatsApp Requisition Preview</span>
-              <span>+{WHATSAPP_BOOKING_NUMBER}</span>
-            </div>
-            <pre
-              id="whatsapp-requisition-preview"
-              className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-900 bg-white rounded-lg border border-emerald-100 p-3.5 max-h-80 overflow-y-auto"
-            >
-              {whatsAppMessage}
-            </pre>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <button
               type="button"
               onClick={() => onViewTicket(confirmedRecord.bookingRef)}
-              className="flex-1 h-11 rounded-xl bg-[#B92B27] hover:bg-[#991B1B] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="sm:flex-1 w-full h-11 rounded-xl bg-[#B92B27] hover:bg-[#991B1B] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>View & Print Ticket</span>
+              <span>View &amp; Print Ticket</span>
             </button>
             <button
               type="button"
               onClick={onBackToResults}
-              className="flex-1 h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
+              className="sm:flex-1 w-full h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
             >
               Book Another Trip
             </button>

@@ -202,6 +202,183 @@ export function searchTrips(from: string, to: string): BusTrip[] {
   }));
 }
 
+export function parseTimeToMinutes(timeStr: string): number {
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return 0;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3].toUpperCase();
+  if (meridiem === 'PM' && hours !== 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + minutes;
+}
+
+export function getKenyaNow(): { isoDate: string; minutesSinceMidnight: number } {
+  const now = new Date();
+  const dateFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Nairobi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const timeFmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const isoDate = dateFmt.format(now);
+  const [h, m] = timeFmt.format(now).split(':').map(Number);
+  return { isoDate, minutesSinceMidnight: (h || 0) * 60 + (m || 0) };
+}
+
+export function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function createSeededRandom(seedStr: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let state = h >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const VIP_LABELS = ['V1', 'V2', 'V3', 'V4', 'V5', 'V6'];
+const MAIN_DECK_PAIRS: Array<[string, string]> = [
+  ['1', '2'], ['3', '4'], ['5', '6'], ['7', '8'], ['9', '10'], ['11', '12'],
+  ['13', '14'], ['15', '16'], ['17', '18'], ['19', '20'], ['21', '22'], ['23', '24'],
+  ['25', '26'], ['27', '28'], ['29', '30'], ['31', '32'], ['33', '34'], ['35', '36'],
+  ['37', '38'],
+];
+
+/**
+ * Generates deterministic, time-aware seat availability:
+ * - Available seats strictly between 9 and 24 (fewer seats closer to departure).
+ * - Exactly 1 VIP seat booked (5 VIP seats always open).
+ * - At least one pair of adjacent seats together is guaranteed open on the main deck.
+ */
+export function buildDynamicBookedSeats(
+  tripId: string,
+  departureTime: string,
+  travelDate: string,
+  now: { isoDate: string; minutesSinceMidnight: number } = getKenyaNow()
+): { bookedSeatLabels: string[]; seatsLeft: number } {
+  const rand = createSeededRandom(`${tripId}|${travelDate}`);
+  const depMinutes = parseTimeToMinutes(departureTime);
+
+  let minAvail = 14;
+  let maxAvail = 24;
+  if (travelDate === now.isoDate) {
+    const minutesUntil = depMinutes - now.minutesSinceMidnight;
+    if (minutesUntil <= 120) {
+      minAvail = 9;
+      maxAvail = 12;
+    } else if (minutesUntil <= 300) {
+      minAvail = 11;
+      maxAvail = 16;
+    } else if (minutesUntil <= 540) {
+      minAvail = 13;
+      maxAvail = 20;
+    } else {
+      minAvail = 16;
+      maxAvail = 24;
+    }
+  } else if (travelDate > now.isoDate) {
+    minAvail = 15;
+    maxAvail = 24;
+  }
+
+  const targetAvailable = Math.min(
+    24,
+    Math.max(9, minAvail + Math.floor(rand() * (maxAvail - minAvail + 1)))
+  );
+
+  // Rule: exactly 1 VIP seat taken (5 VIP seats available)
+  const bookedVipIdx = Math.floor(rand() * VIP_LABELS.length);
+  const bookedVip = VIP_LABELS[bookedVipIdx];
+  const vipAvailableCount = VIP_LABELS.length - 1; // 5
+
+  // Main deck needs between 4 and 19 available seats
+  const mainAvailableNeeded = targetAvailable - vipAvailableCount;
+
+  // Shuffle main deck pairs so each trip/date has a natural varied layout
+  const shuffledPairs = [...MAIN_DECK_PAIRS];
+  for (let i = shuffledPairs.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [shuffledPairs[i], shuffledPairs[j]] = [shuffledPairs[j], shuffledPairs[i]];
+  }
+
+  // Reserve seats in pairs so adjacent seats together are always guaranteed
+  const openMain = new Set<string>();
+  const fullPairsCount = Math.floor(mainAvailableNeeded / 2);
+  const hasOddSeat = mainAvailableNeeded % 2 === 1;
+
+  for (let i = 0; i < fullPairsCount; i++) {
+    openMain.add(shuffledPairs[i][0]);
+    openMain.add(shuffledPairs[i][1]);
+  }
+  if (hasOddSeat && shuffledPairs[fullPairsCount]) {
+    const pickSide = rand() < 0.5 ? 0 : 1;
+    openMain.add(shuffledPairs[fullPairsCount][pickSide]);
+  }
+
+  const bookedSeatLabels: string[] = [bookedVip];
+  for (const [a, b] of MAIN_DECK_PAIRS) {
+    if (!openMain.has(a)) bookedSeatLabels.push(a);
+    if (!openMain.has(b)) bookedSeatLabels.push(b);
+  }
+
+  const seatsLeft = 44 - bookedSeatLabels.length;
+  return { bookedSeatLabels, seatsLeft };
+}
+
+/**
+ * Filters out trips whose departure time has passed for today (or any past date),
+ * sorts upcoming trips chronologically, and applies time-relevant dynamic seat maps.
+ */
+export function applyLiveScheduleAndSeats(
+  trips: BusTrip[],
+  travelDate: string,
+  now: { isoDate: string; minutesSinceMidnight: number } = getKenyaNow()
+): BusTrip[] {
+  if (travelDate < now.isoDate) {
+    return [];
+  }
+
+  const upcoming = trips.filter((trip) => {
+    if (travelDate > now.isoDate) return true;
+    return parseTimeToMinutes(trip.departureTime) > now.minutesSinceMidnight;
+  });
+
+  return upcoming
+    .slice()
+    .sort((a, b) => parseTimeToMinutes(a.departureTime) - parseTimeToMinutes(b.departureTime))
+    .map((trip) => {
+      const { bookedSeatLabels, seatsLeft } = buildDynamicBookedSeats(
+        trip.id,
+        trip.departureTime,
+        travelDate,
+        now
+      );
+      return {
+        ...trip,
+        bookedSeatLabels,
+        seatsLeft,
+      };
+    });
+}
+
 export function filterTrips(
   trips: BusTrip[],
   filters: {
