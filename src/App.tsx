@@ -135,7 +135,9 @@ export default function App() {
         {screen === 'passenger-info' && checkoutContext && (
           <PassengerInfoView
             trip={checkoutContext.trip}
+            tripType={searchQuery.tripType}
             travelDate={searchQuery.travelDate}
+            returnDate={searchQuery.returnDate}
             selectedSeats={checkoutContext.seats}
             boardingPoint={checkoutContext.boardingPoint}
             droppingPoint={checkoutContext.droppingPoint}

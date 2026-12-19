@@ -71,13 +71,17 @@ export interface BookingRecord {
   bookingRef: string;
   createdAt: string;
   trip: BusTrip;
+  tripType?: TripType;
   travelDate: string;
+  returnDate?: string;
   boardingPoint: string;
   droppingPoint: string;
+  luggageAllowance?: string;
+  medicalNeeds?: string;
   passengers: PassengerDetail[];
   contact: ContactDetail;
   totalAmount: number;
-  paymentMethod: 'M-Pesa' | 'Card';
+  paymentMethod: 'M-Pesa' | 'Card' | 'WhatsApp';
   status: 'Confirmed' | 'Cancelled';
 }
 

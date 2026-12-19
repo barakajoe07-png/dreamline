@@ -312,6 +312,124 @@ export function generateBookingRef(seed?: number): string {
   return `DL-${num}`;
 }
 
+export const WHATSAPP_BOOKING_NUMBER = '254710492539';
+export const CUSTOM_POINT_VALUE = '__custom__';
+
+export interface WhatsAppRequisitionInput {
+  bookingRef: string;
+  trip: BusTrip;
+  tripType: 'one-way' | 'round-trip';
+  travelDate: string;
+  returnDate?: string;
+  boardingPoint: string;
+  droppingPoint: string;
+  passengers: PassengerDetail[];
+  contact: ContactDetail;
+  totalAmount: number;
+  luggageAllowance?: string;
+  medicalNeeds?: string;
+}
+
+export function formatWhatsAppRequisition(input: WhatsAppRequisitionInput): string {
+  const routeText = `${input.trip.from.toUpperCase()} to ${input.trip.to.toUpperCase()}`;
+  const tripTypeText =
+    input.tripType === 'round-trip'
+      ? `Round-Trip${input.returnDate ? ` (Return: ${input.returnDate})` : ''}`
+      : 'One-Way';
+
+  const seatClasses = Array.from(new Set(input.passengers.map((p) => p.seatClass))).join(' / ');
+  const serviceClass = seatClasses ? `44 Seater · ${seatClasses}` : '44 Seater';
+  const boarding = input.boardingPoint.trim() || 'Not specified';
+  const dropping = input.droppingPoint.trim() || 'Not specified';
+  const luggage = input.luggageAllowance?.trim() || 'No heavy luggage';
+  const medical = input.medicalNeeds?.trim() || 'None specified';
+
+  const dialCode = (input.contact.countryCode || '+254').split(' ')[0];
+  const rawPhone = input.contact.phoneNumber.trim();
+  const formattedPhone = rawPhone.startsWith('+')
+    ? rawPhone
+    : rawPhone
+    ? `${dialCode} ${rawPhone}`
+    : 'Not specified';
+
+  const seatList = input.passengers
+    .map((p) => `${p.seatLabel} (${p.seatClass})`)
+    .join(', ');
+
+  const passengerLines =
+    input.passengers.length === 1
+      ? [
+          `┃ ▸ *Name:* _${input.passengers[0].fullName.trim() || 'Not specified'}_`,
+          `┃ ▸ *ID / Passport:* _${input.passengers[0].idOrPassport.trim() || 'Not specified'}_`,
+          `┃ ▸ *Nationality:* _${input.passengers[0].nationality.trim() || 'Kenyan'}_`,
+          `┃ ▸ *Age / Gender:* _${input.passengers[0].age.trim() || '-'} · ${input.passengers[0].gender}_`,
+          `┃ ▸ *Contact Phone:* _${formattedPhone}_`,
+          `┃ ▸ *Email:* _${input.contact.email.trim() || 'Not specified'}_`,
+        ]
+      : [
+          ...input.passengers.map(
+            (p, idx) =>
+              `┃ ▸ *Passenger ${idx + 1} (Seat ${p.seatLabel}):* _${p.fullName.trim() || 'N/A'}_ | ID: _${p.idOrPassport.trim() || 'N/A'}_ | _${p.age || '-'} ${p.gender}_`
+          ),
+          `┃ ▸ *Contact Phone:* _${formattedPhone}_`,
+          `┃ ▸ *Email:* _${input.contact.email.trim() || 'Not specified'}_`,
+        ];
+
+  return [
+    '╔══════════════════════════╗',
+    '  ✦ *DREAMLINE EXPRESS* ✦',
+    '  _Comfort in Motion Across East Africa_',
+    '╚══════════════════════════╝',
+    '',
+    '┌──────────────────────────┐',
+    '│ *OFFICIAL BOOKING REQUEST*',
+    `│ *Ref:* \`${input.bookingRef}\``,
+    '└──────────────────────────┘',
+    '',
+    '*┏━ JOURNEY DETAILS ━━━━━━━━┓*',
+    `┃ ▸ *Route:* _${routeText}_`,
+    `┃ ▸ *Trip Type:* _${tripTypeText}_`,
+    `┃ ▸ *Date of Travel:* _${input.travelDate}_`,
+    `┃ ▸ *Scheduled Departure:* _${input.trip.departureTime}_`,
+    `┃ ▸ *Coach:* _${input.trip.coachName}_`,
+    `┃ ▸ *Service Class:* _${serviceClass}_`,
+    '*┗━━━━━━━━━━━━━━━━━━━━━━━━━┛*',
+    '',
+    '*┏━ PASSENGER INFORMATION ━━━┓*',
+    ...passengerLines,
+    '*┗━━━━━━━━━━━━━━━━━━━━━━━━━┛*',
+    '',
+    '*┏━ SEAT RESERVATION ━━━━━━━━┓*',
+    `┃ ▸ *Selected Seat(s):* *${seatList || 'None'}*`,
+    `┃ ▸ *Total Payable Fare:* *KES ${formatKes(input.totalAmount)}*`,
+    '*┗━━━━━━━━━━━━━━━━━━━━━━━━━┛*',
+    '',
+    '*┏━ TRAVEL STATIONS ━━━━━━━━━┓*',
+    `┃ ▸ *Boarding (Pick-up):* *${boarding}*`,
+    `┃ ▸ *Alighting (Drop-off):* *${dropping}*`,
+    '*┗━━━━━━━━━━━━━━━━━━━━━━━━━┛*',
+    '',
+    '*┏━ ADDITIONAL SPECS ━━━━━━━━┓*',
+    `┃ ▸ *Luggage Allowance:* _${luggage}_`,
+    `┃ ▸ *Special Medical Needs:* _${medical}_`,
+    '*┗━━━━━━━━━━━━━━━━━━━━━━━━━┛*',
+    '',
+    '╔══════════════════════════╗',
+    '  _Thank you for choosing Dreamline Express._',
+    '  _This request has been pre-validated and_',
+    '  _formatted via the official booking engine._',
+    '╚══════════════════════════╝',
+  ].join('\n');
+}
+
+export function buildWhatsAppBookingUrl(
+  message: string,
+  phoneNumber: string = WHATSAPP_BOOKING_NUMBER
+): string {
+  const digits = phoneNumber.replace(/\D/g, '');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
 export const SAMPLE_CONFIRMED_BOOKING: BookingRecord = {
   bookingRef: 'DL-482910',
   createdAt: '2026-12-12T18:30:00.000Z',

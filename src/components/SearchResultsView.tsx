@@ -19,17 +19,6 @@ export function SearchResultsView({
   onUpdateSearch,
   onSelectTrip,
 }: SearchResultsViewProps) {
-  const [boardingFilter, setBoardingFilter] = useState<string>(
-    searchQuery.boardingPoint || 'all'
-  );
-  const [droppingFilter, setDroppingFilter] = useState<string>(
-    searchQuery.droppingPoint || 'all'
-  );
-  const [departureWindow, setDepartureWindow] = useState<DepartureWindow>('all');
-  const [modifyOpen, setModifyOpen] = useState(false);
-
-  const [draftQuery, setDraftQuery] = useState<SearchQuery>(searchQuery);
-
   const allBoardingPoints = useMemo(() => {
     const set = new Set<string>();
     trips.forEach((t) => t.boardingPoints.forEach((p) => set.add(p)));
@@ -41,6 +30,28 @@ export function SearchResultsView({
     trips.forEach((t) => t.droppingPoints.forEach((p) => set.add(p)));
     return Array.from(set);
   }, [trips]);
+
+  const isCustomBoarding = Boolean(
+    searchQuery.boardingPoint && !allBoardingPoints.includes(searchQuery.boardingPoint)
+  );
+  const isCustomDropping = Boolean(
+    searchQuery.droppingPoint && !allDroppingPoints.includes(searchQuery.droppingPoint)
+  );
+
+  const [boardingFilter, setBoardingFilter] = useState<string>(() =>
+    searchQuery.boardingPoint && allBoardingPoints.includes(searchQuery.boardingPoint)
+      ? searchQuery.boardingPoint
+      : 'all'
+  );
+  const [droppingFilter, setDroppingFilter] = useState<string>(() =>
+    searchQuery.droppingPoint && allDroppingPoints.includes(searchQuery.droppingPoint)
+      ? searchQuery.droppingPoint
+      : 'all'
+  );
+  const [departureWindow, setDepartureWindow] = useState<DepartureWindow>('all');
+  const [modifyOpen, setModifyOpen] = useState(false);
+
+  const [draftQuery, setDraftQuery] = useState<SearchQuery>(searchQuery);
 
   const filteredTrips = useMemo(
     () =>
@@ -176,6 +187,21 @@ export function SearchResultsView({
             <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none -ml-4" />
           </div>
         </div>
+
+        {(isCustomBoarding || isCustomDropping) && (
+          <div className="max-w-5xl mx-auto px-4 md:px-6 pb-2.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+            {isCustomBoarding && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF2F2] border border-rose-200 text-[#B92B27] font-medium">
+                Custom Pick-up: {searchQuery.boardingPoint}
+              </span>
+            )}
+            {isCustomDropping && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FDF2F2] border border-rose-200 text-[#B92B27] font-medium">
+                Custom Drop-off: {searchQuery.droppingPoint}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Results Count & Cards */}

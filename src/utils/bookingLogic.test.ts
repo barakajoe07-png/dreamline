@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  WHATSAPP_BOOKING_NUMBER,
+  buildWhatsAppBookingUrl,
   calculateSeatsTotal,
   filterTownSuggestions,
   filterTrips,
   formatDisplayDate,
   formatKes,
+  formatWhatsAppRequisition,
   generateBookingRef,
   searchTrips,
   validatePassengerAndContactForm,
@@ -106,4 +109,51 @@ test('getPointsForTown provides boarding and drop-off points for major and fallb
   assert.ok(voiPoints.includes('Voi - Caltex Highway Stage'));
   const customDrop = getPointsForTown('Chavakali', 'dropping');
   assert.ok(customDrop.some((p) => p.includes('Chavakali')));
+});
+
+test('formatWhatsAppRequisition and buildWhatsAppBookingUrl include borders, custom points, and phone', () => {
+  const msg = formatWhatsAppRequisition({
+    bookingRef: 'DL-998877',
+    trip: NAIROBI_MOMBASA_TRIPS[0],
+    tripType: 'round-trip',
+    travelDate: '2026-12-20',
+    returnDate: '2026-12-24',
+    boardingPoint: 'Shell Station, Syokimau Gate',
+    droppingPoint: 'Nyali Cinemax Footbridge',
+    passengers: [
+      {
+        seatLabel: '27',
+        seatClass: 'Normal',
+        price: 1700,
+        fullName: 'Amina Hassan',
+        idOrPassport: '34829104',
+        nationality: 'Kenyan',
+        age: '29',
+        gender: 'Female',
+      },
+    ],
+    contact: {
+      email: 'amina@example.com',
+      countryCode: '+254 Kenya',
+      phoneNumber: '712345678',
+    },
+    totalAmount: 1700,
+    luggageAllowance: '1 Medium Suitcase (Up to 20kg)',
+    medicalNeeds: 'Window seat requested',
+  });
+
+  assert.ok(msg.includes('╔══════════════════════════╗'));
+  assert.ok(msg.includes('OFFICIAL BOOKING REQUEST'));
+  assert.ok(msg.includes('DL-998877'));
+  assert.ok(msg.includes('Shell Station, Syokimau Gate'));
+  assert.ok(msg.includes('Nyali Cinemax Footbridge'));
+  assert.ok(msg.includes('KES 1,700'));
+  assert.ok(msg.includes('Round-Trip (Return: 2026-12-24)'));
+  assert.ok(msg.includes('1 Medium Suitcase (Up to 20kg)'));
+  assert.ok(msg.includes('Window seat requested'));
+
+  const url = buildWhatsAppBookingUrl(msg);
+  assert.ok(url.startsWith(`https://wa.me/${WHATSAPP_BOOKING_NUMBER}?text=`));
+  assert.equal(WHATSAPP_BOOKING_NUMBER, '254710492539');
+  assert.ok(decodeURIComponent(url.split('?text=')[1]).includes('Shell Station, Syokimau Gate'));
 });

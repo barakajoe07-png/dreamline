@@ -1,22 +1,40 @@
 import React, { useState } from 'react';
-import { Info, ChevronDown, Armchair, CheckCircle2, Smartphone, CreditCard, X, Printer } from 'lucide-react';
+import {
+  Info,
+  ChevronDown,
+  Armchair,
+  CheckCircle2,
+  X,
+  Printer,
+  MessageCircle,
+  Copy,
+  Check,
+  ExternalLink,
+} from 'lucide-react';
 import {
   BookingRecord,
   BusTrip,
   ContactDetail,
   PassengerDetail,
   SeatDefinition,
+  TripType,
 } from '../types/booking';
 import {
+  CUSTOM_POINT_VALUE,
+  WHATSAPP_BOOKING_NUMBER,
+  buildWhatsAppBookingUrl,
   formatDisplayDate,
   formatKes,
+  formatWhatsAppRequisition,
   generateBookingRef,
   validatePassengerAndContactForm,
 } from '../utils/bookingLogic';
 
 interface PassengerInfoViewProps {
   trip: BusTrip;
+  tripType: TripType;
   travelDate: string;
+  returnDate?: string;
   selectedSeats: SeatDefinition[];
   boardingPoint: string;
   droppingPoint: string;
@@ -27,7 +45,9 @@ interface PassengerInfoViewProps {
 
 export function PassengerInfoView({
   trip,
+  tripType,
   travelDate,
+  returnDate,
   selectedSeats,
   boardingPoint,
   droppingPoint,
@@ -54,15 +74,25 @@ export function PassengerInfoView({
     phoneNumber: '',
   });
 
+  const initBoardingIsCustom = Boolean(
+    boardingPoint && !trip.boardingPoints.includes(boardingPoint)
+  );
+  const initDroppingIsCustom = Boolean(
+    droppingPoint && !trip.droppingPoints.includes(droppingPoint)
+  );
+
+  const [useCustomBoarding, setUseCustomBoarding] = useState(initBoardingIsCustom);
+  const [useCustomDropping, setUseCustomDropping] = useState(initDroppingIsCustom);
   const [selectedBoardingPoint, setSelectedBoardingPoint] = useState(boardingPoint);
   const [selectedDroppingPoint, setSelectedDroppingPoint] = useState(droppingPoint);
+  const [luggageAllowance, setLuggageAllowance] = useState('No heavy luggage');
+  const [medicalNeeds, setMedicalNeeds] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busInfoOpen, setBusInfoOpen] = useState(false);
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'M-Pesa' | 'Card'>('M-Pesa');
-  const [mpesaCode, setMpesaCode] = useState('');
-  const [processingPay, setProcessingPay] = useState(false);
   const [confirmedRecord, setConfirmedRecord] = useState<BookingRecord | null>(null);
+  const [whatsAppMessage, setWhatsAppMessage] = useState('');
+  const [whatsAppUrl, setWhatsAppUrl] = useState('');
+  const [copied, setCopied] = useState(false);
 
   const totalAmount = passengers.reduce((sum, p) => sum + p.price, 0);
 
@@ -75,86 +105,170 @@ export function PassengerInfoView({
   const handleProceedToPay = (e: React.FormEvent) => {
     e.preventDefault();
     const result = validatePassengerAndContactForm(passengers, contact);
-    if (!result.valid) {
-      setErrors(result.errors);
+    const nextErrors: Record<string, string> = { ...result.errors };
+
+    if (useCustomBoarding && !selectedBoardingPoint.trim()) {
+      nextErrors.boardingPoint = 'Enter your custom pick-up / boarding point.';
+    }
+    if (useCustomDropping && !selectedDroppingPoint.trim()) {
+      nextErrors.droppingPoint = 'Enter your custom drop-off point.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
       return;
     }
+
     setErrors({});
-    setPaymentModalOpen(true);
+
+    const bookingRef = generateBookingRef();
+    const finalBoarding = selectedBoardingPoint.trim() || 'Not specified';
+    const finalDropping = selectedDroppingPoint.trim() || 'Not specified';
+    const finalLuggage = luggageAllowance.trim() || 'No heavy luggage';
+    const finalMedical = medicalNeeds.trim() || 'None specified';
+
+    const message = formatWhatsAppRequisition({
+      bookingRef,
+      trip,
+      tripType,
+      travelDate,
+      returnDate,
+      boardingPoint: finalBoarding,
+      droppingPoint: finalDropping,
+      passengers,
+      contact,
+      totalAmount,
+      luggageAllowance: finalLuggage,
+      medicalNeeds: finalMedical,
+    });
+
+    const url = buildWhatsAppBookingUrl(message, WHATSAPP_BOOKING_NUMBER);
+
+    const record: BookingRecord = {
+      bookingRef,
+      createdAt: new Date().toISOString(),
+      trip,
+      tripType,
+      travelDate,
+      returnDate,
+      boardingPoint: finalBoarding,
+      droppingPoint: finalDropping,
+      luggageAllowance: finalLuggage,
+      medicalNeeds: finalMedical,
+      passengers,
+      contact,
+      totalAmount,
+      paymentMethod: 'WhatsApp',
+      status: 'Confirmed',
+    };
+
+    setWhatsAppMessage(message);
+    setWhatsAppUrl(url);
+    setConfirmedRecord(record);
+    onBookingConfirmed(record);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    // Open WhatsApp via anchor click within user gesture (avoids window.open)
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
-  const handleConfirmPayment = () => {
-    setProcessingPay(true);
-    window.setTimeout(() => {
-      const record: BookingRecord = {
-        bookingRef: generateBookingRef(),
-        createdAt: new Date().toISOString(),
-        trip,
-        travelDate,
-        boardingPoint: selectedBoardingPoint,
-        droppingPoint: selectedDroppingPoint,
-        passengers,
-        contact,
-        totalAmount,
-        paymentMethod,
-        status: 'Confirmed',
-      };
-      setProcessingPay(false);
-      setPaymentModalOpen(false);
-      setConfirmedRecord(record);
-      onBookingConfirmed(record);
-    }, 650);
+  const handleCopyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(whatsAppMessage);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Fallback for restricted clipboard contexts
+      const textarea = document.createElement('textarea');
+      textarea.value = whatsAppMessage;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2200);
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
   };
 
   if (confirmedRecord) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-8 pb-24 md:pb-12">
-        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-6 text-center space-y-4">
-          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-          <div>
+      <div className="max-w-2xl mx-auto px-4 py-8 pb-24 md:pb-12">
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-5 md:p-6 space-y-4">
+          <div className="text-center space-y-1.5">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
             <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-              Booking Confirmed
+              WhatsApp Requisition Ready
             </p>
-            <h1 className="text-2xl font-extrabold text-slate-900 mt-1">
+            <h1 className="text-2xl font-extrabold text-slate-900">
               Ref: <span className="font-mono-num">{confirmedRecord.bookingRef}</span>
             </h1>
-            <p className="text-sm text-slate-600 mt-1">
-              Your ticket for {trip.from} to {trip.to} on {formatDisplayDate(travelDate)} is ready.
+            <p className="text-xs md:text-sm text-slate-600 max-w-md mx-auto">
+              Your booking request for {trip.from} to {trip.to} on {formatDisplayDate(travelDate)}{' '}
+              has been formatted for WhatsApp (<span className="font-semibold">+{WHATSAPP_BOOKING_NUMBER}</span>).
             </p>
           </div>
 
-          <div className="bg-[#FDF4F4] rounded-xl p-4 text-left text-xs space-y-2 border border-rose-100">
-            <div className="flex justify-between">
-              <span className="text-slate-600">Coach</span>
-              <span className="font-semibold text-slate-900">
-                {trip.coachName} ({trip.departureTime})
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Seats</span>
-              <span className="font-semibold text-slate-900">
-                {confirmedRecord.passengers.map((p) => p.seatLabel).join(', ')}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Boarding</span>
-              <span className="font-semibold text-slate-900 text-right">{selectedBoardingPoint}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Drop-off</span>
-              <span className="font-semibold text-slate-900 text-right">{selectedDroppingPoint}</span>
-            </div>
-            <div className="flex justify-between border-t border-rose-200/70 pt-2">
-              <span className="font-bold text-slate-800">Paid ({confirmedRecord.paymentMethod})</span>
-              <span className="font-extrabold text-[#B92B27] text-sm tabular-nums">
-                KES {formatKes(confirmedRecord.totalAmount)}
-              </span>
-            </div>
+          {/* Primary WhatsApp Launch Button */}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <a
+              id="open-whatsapp-link"
+              href={whatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 h-12 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-colors"
+            >
+              <MessageCircle className="w-5 h-5" />
+              <span>Open in WhatsApp</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+            </a>
+
+            <button
+              type="button"
+              onClick={handleCopyMessage}
+              className="sm:w-44 h-12 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span>Copy Message</span>
+                </>
+              )}
+            </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          {/* Formatted Message Preview */}
+          <div className="rounded-xl border border-emerald-200 bg-[#E7F8ED] p-4 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+              <span>Formatted WhatsApp Requisition Preview</span>
+              <span>+{WHATSAPP_BOOKING_NUMBER}</span>
+            </div>
+            <pre
+              id="whatsapp-requisition-preview"
+              className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-900 bg-white rounded-lg border border-emerald-100 p-3.5 max-h-80 overflow-y-auto"
+            >
+              {whatsAppMessage}
+            </pre>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <button
               type="button"
               onClick={() => onViewTicket(confirmedRecord.bookingRef)}
@@ -386,30 +500,63 @@ export function PassengerInfoView({
           </div>
 
           {/* Boarding & Drop-off Point Selector Card */}
-          <div className="bg-white rounded-xl border border-rose-100/80 p-4 shadow-2xs">
+          <div className="bg-white rounded-xl border border-rose-100/80 p-4 shadow-2xs space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
                   htmlFor="checkout-boarding-point"
                   className="block text-xs font-medium text-slate-700 mb-1"
                 >
-                  Boarding Point
+                  Boarding / Pick-up Point
                 </label>
                 <div className="relative">
                   <select
                     id="checkout-boarding-point"
-                    value={selectedBoardingPoint}
-                    onChange={(e) => setSelectedBoardingPoint(e.target.value)}
+                    value={useCustomBoarding ? CUSTOM_POINT_VALUE : selectedBoardingPoint}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setErrors((prev) => ({ ...prev, boardingPoint: '' }));
+                      if (val === CUSTOM_POINT_VALUE) {
+                        setUseCustomBoarding(true);
+                        setSelectedBoardingPoint(
+                          trip.boardingPoints.includes(selectedBoardingPoint)
+                            ? ''
+                            : selectedBoardingPoint
+                        );
+                      } else {
+                        setUseCustomBoarding(false);
+                        setSelectedBoardingPoint(val);
+                      }
+                    }}
                     className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-900 appearance-none focus:outline-none focus:border-[#B92B27]"
                   >
+                    <option value="">Not specified</option>
                     {trip.boardingPoints.map((pt) => (
                       <option key={pt} value={pt}>
                         {pt}
                       </option>
                     ))}
+                    <option value={CUSTOM_POINT_VALUE}>+ Custom pick-up point...</option>
                   </select>
                   <ChevronDown className="w-4 h-4 text-slate-500 absolute right-2.5 top-3 pointer-events-none" />
                 </div>
+                {useCustomBoarding && (
+                  <input
+                    id="checkout-boarding-custom"
+                    type="text"
+                    value={selectedBoardingPoint}
+                    onChange={(e) => {
+                      setSelectedBoardingPoint(e.target.value);
+                      setErrors((prev) => ({ ...prev, boardingPoint: '' }));
+                    }}
+                    placeholder={`Enter custom pick-up point in ${trip.from}`}
+                    aria-label="Custom boarding point"
+                    className="w-full h-10 mt-2 px-3 rounded-lg border border-rose-300 bg-rose-50/40 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B92B27]"
+                  />
+                )}
+                {errors.boardingPoint && (
+                  <p className="text-[11px] text-[#B92B27] mt-1">{errors.boardingPoint}</p>
+                )}
               </div>
 
               <div>
@@ -422,37 +569,116 @@ export function PassengerInfoView({
                 <div className="relative">
                   <select
                     id="checkout-dropoff-point"
-                    value={selectedDroppingPoint}
-                    onChange={(e) => setSelectedDroppingPoint(e.target.value)}
+                    value={useCustomDropping ? CUSTOM_POINT_VALUE : selectedDroppingPoint}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setErrors((prev) => ({ ...prev, droppingPoint: '' }));
+                      if (val === CUSTOM_POINT_VALUE) {
+                        setUseCustomDropping(true);
+                        setSelectedDroppingPoint(
+                          trip.droppingPoints.includes(selectedDroppingPoint)
+                            ? ''
+                            : selectedDroppingPoint
+                        );
+                      } else {
+                        setUseCustomDropping(false);
+                        setSelectedDroppingPoint(val);
+                      }
+                    }}
                     className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-900 appearance-none focus:outline-none focus:border-[#B92B27]"
                   >
+                    <option value="">Not specified</option>
                     {trip.droppingPoints.map((pt) => (
                       <option key={pt} value={pt}>
                         {pt}
                       </option>
                     ))}
+                    <option value={CUSTOM_POINT_VALUE}>+ Custom drop-off point...</option>
                   </select>
                   <ChevronDown className="w-4 h-4 text-slate-500 absolute right-2.5 top-3 pointer-events-none" />
                 </div>
+                {useCustomDropping && (
+                  <input
+                    id="checkout-dropoff-custom"
+                    type="text"
+                    value={selectedDroppingPoint}
+                    onChange={(e) => {
+                      setSelectedDroppingPoint(e.target.value);
+                      setErrors((prev) => ({ ...prev, droppingPoint: '' }));
+                    }}
+                    placeholder={`Enter custom drop-off point in ${trip.to}`}
+                    aria-label="Custom drop-off point"
+                    className="w-full h-10 mt-2 px-3 rounded-lg border border-rose-300 bg-rose-50/40 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B92B27]"
+                  />
+                )}
+                {errors.droppingPoint && (
+                  <p className="text-[11px] text-[#B92B27] mt-1">{errors.droppingPoint}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Additional Specifications Card */}
+          <div className="bg-white rounded-xl border border-rose-100/80 p-4 shadow-2xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="checkout-luggage"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Luggage Allowance
+                </label>
+                <div className="relative">
+                  <select
+                    id="checkout-luggage"
+                    value={luggageAllowance}
+                    onChange={(e) => setLuggageAllowance(e.target.value)}
+                    className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-900 appearance-none focus:outline-none focus:border-[#B92B27]"
+                  >
+                    <option value="No heavy luggage">No heavy luggage</option>
+                    <option value="1 Medium Suitcase (Up to 20kg)">1 Medium Suitcase (Up to 20kg)</option>
+                    <option value="2+ Suitcases / Extra Luggage">2+ Suitcases / Extra Luggage</option>
+                    <option value="Parcel / Cargo Box">Parcel / Cargo Box</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-500 absolute right-2.5 top-3 pointer-events-none" />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="checkout-medical"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Special Medical Needs (Optional)
+                </label>
+                <input
+                  id="checkout-medical"
+                  type="text"
+                  value={medicalNeeds}
+                  onChange={(e) => setMedicalNeeds(e.target.value)}
+                  placeholder="None specified"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B92B27]"
+                />
               </div>
             </div>
           </div>
 
           {/* Action Row */}
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             <button
               type="button"
               onClick={onBackToResults}
-              className="text-xs font-semibold text-slate-600 hover:text-[#B92B27] cursor-pointer"
+              className="text-xs font-semibold text-slate-600 hover:text-[#B92B27] cursor-pointer text-left"
             >
               ← Change Coach / Seat
             </button>
 
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-full bg-[#DC968A] hover:bg-[#B92B27] text-white text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold shadow-xs transition-colors cursor-pointer"
             >
-              Proceed to Pay
+              <MessageCircle className="w-4 h-4" />
+              <span>Proceed to Pay</span>
             </button>
           </div>
         </form>
@@ -513,11 +739,15 @@ export function PassengerInfoView({
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Boarding Point</span>
-                <span className="font-semibold text-slate-900 text-right">{selectedBoardingPoint}</span>
+                <span className="font-semibold text-slate-900 text-right">
+                  {selectedBoardingPoint.trim() || 'Not specified'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Drop-off Point</span>
-                <span className="font-semibold text-slate-900 text-right">{selectedDroppingPoint}</span>
+                <span className="font-semibold text-slate-900 text-right">
+                  {selectedDroppingPoint.trim() || 'Not specified'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Selected Seats</span>
@@ -532,130 +762,6 @@ export function PassengerInfoView({
                 </span>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Payment Modal */}
-      {paymentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
-            onClick={() => setPaymentModalOpen(false)}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="payment-modal-title"
-            className="relative z-10 w-full max-w-md bg-white rounded-2xl shadow-xl p-5 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="payment-modal-title" className="text-base font-bold text-slate-900">
-                Complete Payment
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPaymentModalOpen(false)}
-                aria-label="Close payment modal"
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-slate-50 rounded-xl p-3.5 flex items-center justify-between border border-slate-200">
-              <div>
-                <p className="text-xs text-slate-500">Total Amount Due</p>
-                <p className="text-xl font-extrabold text-[#B92B27] tabular-nums">
-                  KES {formatKes(totalAmount)}
-                </p>
-              </div>
-              <div className="text-right text-xs text-slate-600">
-                <p className="font-semibold text-slate-800">
-                  {trip.from} → {trip.to}
-                </p>
-                <p>Seats: {passengers.map((p) => p.seatLabel).join(', ')}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('M-Pesa')}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  paymentMethod === 'M-Pesa'
-                    ? 'border-[#16A34A] bg-emerald-50/70 ring-1 ring-[#16A34A]'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <Smartphone className="w-5 h-5 text-[#16A34A] mb-1" />
-                <div className="text-xs font-bold text-slate-900">M-Pesa Express</div>
-                <div className="text-[11px] text-slate-500">Instant STK Push</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('Card')}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                  paymentMethod === 'Card'
-                    ? 'border-[#B92B27] bg-[#FDF2F2] ring-1 ring-[#B92B27]'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <CreditCard className="w-5 h-5 text-[#B92B27] mb-1" />
-                <div className="text-xs font-bold text-slate-900">Visa / Mastercard</div>
-                <div className="text-[11px] text-slate-500">Debit or Credit</div>
-              </button>
-            </div>
-
-            {paymentMethod === 'M-Pesa' ? (
-              <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-3.5 space-y-2 text-xs">
-                <p className="font-semibold text-emerald-900">
-                  STK Push will be sent to {contact.countryCode.split(' ')[0]} {contact.phoneNumber}
-                </p>
-                <p className="text-emerald-800">
-                  Paybill: <strong>522522</strong> · Account: <strong>DREAMLINE</strong>
-                </p>
-                <input
-                  type="text"
-                  value={mpesaCode}
-                  onChange={(e) => setMpesaCode(e.target.value)}
-                  placeholder="Optional: M-Pesa PIN / Confirmation Code"
-                  className="w-full h-9 px-3 rounded-lg border border-emerald-200 bg-white text-xs focus:outline-none"
-                />
-              </div>
-            ) : (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5 text-xs">
-                <input
-                  type="text"
-                  placeholder="Card Number (e.g. 4242 •••• •••• 4242)"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    placeholder="MM / YY"
-                    className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    placeholder="CVV"
-                    className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={processingPay}
-              onClick={handleConfirmPayment}
-              className="w-full h-11 rounded-xl bg-[#B92B27] hover:bg-[#991B1B] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
-            >
-              {processingPay
-                ? 'Confirming Payment...'
-                : `Pay KES ${formatKes(totalAmount)} & Issue Ticket`}
-            </button>
           </div>
         </div>
       )}

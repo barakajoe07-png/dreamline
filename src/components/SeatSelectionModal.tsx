@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Check, ChevronDown } from 'lucide-react';
 import { buildSeatsForTrip } from '../data/dreamlineData';
 import { BusTrip, SeatDefinition } from '../types/booking';
-import { calculateSeatsTotal, formatKes } from '../utils/bookingLogic';
+import { CUSTOM_POINT_VALUE, calculateSeatsTotal, formatKes } from '../utils/bookingLogic';
 
 interface SeatSelectionModalProps {
   trip: BusTrip;
@@ -80,16 +80,21 @@ export function SeatSelectionModal({
   );
 
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
-  const [boardingPoint, setBoardingPoint] = useState<string>(() =>
-    initialBoardingPoint && trip.boardingPoints.includes(initialBoardingPoint)
-      ? initialBoardingPoint
-      : ''
+  const initBoardingIsCustom = Boolean(
+    initialBoardingPoint &&
+      initialBoardingPoint.trim() &&
+      !trip.boardingPoints.includes(initialBoardingPoint)
   );
-  const [droppingPoint, setDroppingPoint] = useState<string>(() =>
-    initialDroppingPoint && trip.droppingPoints.includes(initialDroppingPoint)
-      ? initialDroppingPoint
-      : ''
+  const initDroppingIsCustom = Boolean(
+    initialDroppingPoint &&
+      initialDroppingPoint.trim() &&
+      !trip.droppingPoints.includes(initialDroppingPoint)
   );
+
+  const [useCustomBoarding, setUseCustomBoarding] = useState(initBoardingIsCustom);
+  const [useCustomDropping, setUseCustomDropping] = useState(initDroppingIsCustom);
+  const [boardingPoint, setBoardingPoint] = useState<string>(initialBoardingPoint || '');
+  const [droppingPoint, setDroppingPoint] = useState<string>(initialDroppingPoint || '');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const selectedSeats = useMemo(
@@ -127,18 +132,26 @@ export function SeatSelectionModal({
       setValidationError('Please select at least 1 available seat.');
       return;
     }
-    if (!boardingPoint) {
-      setValidationError('Please select a boarding point.');
+    if (!boardingPoint.trim()) {
+      setValidationError(
+        useCustomBoarding
+          ? 'Please enter your custom pick-up / boarding point.'
+          : 'Please select a boarding point.'
+      );
       return;
     }
-    if (!droppingPoint) {
-      setValidationError('Please select a dropping point.');
+    if (!droppingPoint.trim()) {
+      setValidationError(
+        useCustomDropping
+          ? 'Please enter your custom drop-off point.'
+          : 'Please select a drop-off point.'
+      );
       return;
     }
     onConfirmSeats({
       seats: selectedSeats,
-      boardingPoint,
-      droppingPoint,
+      boardingPoint: boardingPoint.trim(),
+      droppingPoint: droppingPoint.trim(),
     });
   };
 
@@ -321,15 +334,24 @@ export function SeatSelectionModal({
                 htmlFor="boarding-point-select"
                 className="block text-xs font-semibold text-slate-800 mb-1"
               >
-                Boarding Point
+                Boarding / Pick-up Point
               </label>
               <div className="relative">
                 <select
                   id="boarding-point-select"
-                  value={boardingPoint}
+                  value={useCustomBoarding ? CUSTOM_POINT_VALUE : boardingPoint}
                   onChange={(e) => {
-                    setBoardingPoint(e.target.value);
+                    const val = e.target.value;
                     setValidationError(null);
+                    if (val === CUSTOM_POINT_VALUE) {
+                      setUseCustomBoarding(true);
+                      setBoardingPoint(
+                        trip.boardingPoints.includes(boardingPoint) ? '' : boardingPoint
+                      );
+                    } else {
+                      setUseCustomBoarding(false);
+                      setBoardingPoint(val);
+                    }
                   }}
                   className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 appearance-none focus:outline-none focus:border-[#B92B27]"
                 >
@@ -339,9 +361,24 @@ export function SeatSelectionModal({
                       {pt}
                     </option>
                   ))}
+                  <option value={CUSTOM_POINT_VALUE}>+ Custom pick-up point...</option>
                 </select>
                 <ChevronDown className="w-4 h-4 text-slate-500 absolute right-2.5 top-3 pointer-events-none" />
               </div>
+              {useCustomBoarding && (
+                <input
+                  id="boarding-point-custom-input"
+                  type="text"
+                  value={boardingPoint}
+                  onChange={(e) => {
+                    setBoardingPoint(e.target.value);
+                    setValidationError(null);
+                  }}
+                  placeholder={`e.g. Shell Station, ${trip.from}`}
+                  aria-label="Custom pick-up point"
+                  className="w-full h-9 mt-2 px-3 rounded-lg border border-rose-300 bg-rose-50/40 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B92B27]"
+                />
+              )}
             </div>
 
             <div>
@@ -354,10 +391,19 @@ export function SeatSelectionModal({
               <div className="relative">
                 <select
                   id="dropping-point-select"
-                  value={droppingPoint}
+                  value={useCustomDropping ? CUSTOM_POINT_VALUE : droppingPoint}
                   onChange={(e) => {
-                    setDroppingPoint(e.target.value);
+                    const val = e.target.value;
                     setValidationError(null);
+                    if (val === CUSTOM_POINT_VALUE) {
+                      setUseCustomDropping(true);
+                      setDroppingPoint(
+                        trip.droppingPoints.includes(droppingPoint) ? '' : droppingPoint
+                      );
+                    } else {
+                      setUseCustomDropping(false);
+                      setDroppingPoint(val);
+                    }
                   }}
                   className="w-full h-10 pl-3 pr-8 rounded-lg border border-slate-300 bg-white text-xs text-slate-700 appearance-none focus:outline-none focus:border-[#B92B27]"
                 >
@@ -367,9 +413,24 @@ export function SeatSelectionModal({
                       {pt}
                     </option>
                   ))}
+                  <option value={CUSTOM_POINT_VALUE}>+ Custom drop-off point...</option>
                 </select>
                 <ChevronDown className="w-4 h-4 text-slate-500 absolute right-2.5 top-3 pointer-events-none" />
               </div>
+              {useCustomDropping && (
+                <input
+                  id="dropping-point-custom-input"
+                  type="text"
+                  value={droppingPoint}
+                  onChange={(e) => {
+                    setDroppingPoint(e.target.value);
+                    setValidationError(null);
+                  }}
+                  placeholder={`e.g. Gate / Stage near ${trip.to}`}
+                  aria-label="Custom drop-off point"
+                  className="w-full h-9 mt-2 px-3 rounded-lg border border-rose-300 bg-rose-50/40 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#B92B27]"
+                />
+              )}
             </div>
           </div>
 

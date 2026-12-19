@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import { PROMO_SLIDES, TOP_ROUTES_TOWNS, getPointsForTown } from '../data/dreamlineData';
 import { SearchQuery } from '../types/booking';
-import { filterTownSuggestions, formatDisplayDate } from '../utils/bookingLogic';
+import {
+  CUSTOM_POINT_VALUE,
+  filterTownSuggestions,
+  formatDisplayDate,
+} from '../utils/bookingLogic';
 import {
   AppStoreBadge,
   DreamlineLogo,
@@ -42,6 +46,28 @@ export function HomeView({
   const [formError, setFormError] = useState<string | null>(null);
   const [activeSlide, setActiveSlide] = useState(3); // matches dot 4 highlighted in reference
   const searchCardRef = useRef<HTMLDivElement>(null);
+
+  const boardingOptions = searchQuery.from.trim()
+    ? getPointsForTown(searchQuery.from, 'boarding')
+    : [];
+  const droppingOptions = searchQuery.to.trim()
+    ? getPointsForTown(searchQuery.to, 'dropping')
+    : [];
+
+  const [useCustomBoarding, setUseCustomBoarding] = useState<boolean>(() =>
+    Boolean(
+      searchQuery.boardingPoint &&
+        searchQuery.from.trim() &&
+        !getPointsForTown(searchQuery.from, 'boarding').includes(searchQuery.boardingPoint)
+    )
+  );
+  const [useCustomDropping, setUseCustomDropping] = useState<boolean>(() =>
+    Boolean(
+      searchQuery.droppingPoint &&
+        searchQuery.to.trim() &&
+        !getPointsForTown(searchQuery.to, 'dropping').includes(searchQuery.droppingPoint)
+    )
+  );
 
   const fromSuggestions = filterTownSuggestions(searchQuery.from);
   const toSuggestions = filterTownSuggestions(searchQuery.to);
@@ -75,12 +101,15 @@ export function HomeView({
       boardingPoint: '',
       droppingPoint: '',
     });
+    setUseCustomBoarding(false);
+    setUseCustomDropping(false);
     setFormError(null);
   };
 
   const handleTopRouteClick = (town: string) => {
     if (!searchQuery.from.trim()) {
       onChangeSearch({ ...searchQuery, from: town, boardingPoint: '' });
+      setUseCustomBoarding(false);
     } else if (!searchQuery.to.trim() || searchQuery.to.toLowerCase() === town.toLowerCase()) {
       onChangeSearch({
         ...searchQuery,
@@ -89,8 +118,11 @@ export function HomeView({
         boardingPoint: '',
         droppingPoint: '',
       });
+      setUseCustomBoarding(false);
+      setUseCustomDropping(false);
     } else {
       onChangeSearch({ ...searchQuery, to: town, droppingPoint: '' });
+      setUseCustomDropping(false);
     }
     setFormError(null);
     searchCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -392,12 +424,49 @@ export function HomeView({
                         htmlFor="home-boarding-select"
                         className="block text-[11px] font-medium text-slate-500 mb-0.5"
                       >
-                        Boarding Point (Optional)
+                        Boarding / Pick-up Point
                       </label>
                       <div className="relative flex items-center">
                         <select
                           id="home-boarding-select"
                           disabled={!searchQuery.from.trim()}
+                          value={useCustomBoarding ? CUSTOM_POINT_VALUE : searchQuery.boardingPoint || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === CUSTOM_POINT_VALUE) {
+                              setUseCustomBoarding(true);
+                              onChangeSearch({
+                                ...searchQuery,
+                                boardingPoint: boardingOptions.includes(searchQuery.boardingPoint || '')
+                                  ? ''
+                                  : searchQuery.boardingPoint || '',
+                              });
+                            } else {
+                              setUseCustomBoarding(false);
+                              onChangeSearch({
+                                ...searchQuery,
+                                boardingPoint: val,
+                              });
+                            }
+                          }}
+                          className="w-full appearance-none bg-transparent pr-6 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer disabled:text-slate-400"
+                        >
+                          <option value="">Any boarding stage</option>
+                          {boardingOptions.map((pt) => (
+                            <option key={pt} value={pt}>
+                              {pt}
+                            </option>
+                          ))}
+                          {searchQuery.from.trim() && (
+                            <option value={CUSTOM_POINT_VALUE}>+ Custom pick-up point...</option>
+                          )}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none shrink-0" />
+                      </div>
+                      {useCustomBoarding && searchQuery.from.trim() && (
+                        <input
+                          id="home-boarding-custom"
+                          type="text"
                           value={searchQuery.boardingPoint || ''}
                           onChange={(e) =>
                             onChangeSearch({
@@ -405,18 +474,11 @@ export function HomeView({
                               boardingPoint: e.target.value,
                             })
                           }
-                          className="w-full appearance-none bg-transparent pr-6 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer disabled:text-slate-400"
-                        >
-                          <option value="">Any boarding stage</option>
-                          {searchQuery.from.trim() &&
-                            getPointsForTown(searchQuery.from, 'boarding').map((pt) => (
-                              <option key={pt} value={pt}>
-                                {pt}
-                              </option>
-                            ))}
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none shrink-0" />
-                      </div>
+                          placeholder={`Type pick-up point in ${searchQuery.from}`}
+                          aria-label="Custom boarding point"
+                          className="w-full mt-2 pt-1.5 border-t border-rose-100 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
+                        />
+                      )}
                     </div>
 
                     <div className="bg-white rounded-xl border border-rose-200/80 px-3.5 py-2 focus-within:border-[#C4312C] transition-colors">
@@ -430,6 +492,43 @@ export function HomeView({
                         <select
                           id="home-dropoff-select"
                           disabled={!searchQuery.to.trim()}
+                          value={useCustomDropping ? CUSTOM_POINT_VALUE : searchQuery.droppingPoint || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === CUSTOM_POINT_VALUE) {
+                              setUseCustomDropping(true);
+                              onChangeSearch({
+                                ...searchQuery,
+                                droppingPoint: droppingOptions.includes(searchQuery.droppingPoint || '')
+                                  ? ''
+                                  : searchQuery.droppingPoint || '',
+                              });
+                            } else {
+                              setUseCustomDropping(false);
+                              onChangeSearch({
+                                ...searchQuery,
+                                droppingPoint: val,
+                              });
+                            }
+                          }}
+                          className="w-full appearance-none bg-transparent pr-6 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer disabled:text-slate-400"
+                        >
+                          <option value="">Any drop-off stage</option>
+                          {droppingOptions.map((pt) => (
+                            <option key={pt} value={pt}>
+                              {pt}
+                            </option>
+                          ))}
+                          {searchQuery.to.trim() && (
+                            <option value={CUSTOM_POINT_VALUE}>+ Custom drop-off point...</option>
+                          )}
+                        </select>
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none shrink-0" />
+                      </div>
+                      {useCustomDropping && searchQuery.to.trim() && (
+                        <input
+                          id="home-dropoff-custom"
+                          type="text"
                           value={searchQuery.droppingPoint || ''}
                           onChange={(e) =>
                             onChangeSearch({
@@ -437,18 +536,11 @@ export function HomeView({
                               droppingPoint: e.target.value,
                             })
                           }
-                          className="w-full appearance-none bg-transparent pr-6 text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer disabled:text-slate-400"
-                        >
-                          <option value="">Any drop-off stage</option>
-                          {searchQuery.to.trim() &&
-                            getPointsForTown(searchQuery.to, 'dropping').map((pt) => (
-                              <option key={pt} value={pt}>
-                                {pt}
-                              </option>
-                            ))}
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none shrink-0" />
-                      </div>
+                          placeholder={`Type drop-off point in ${searchQuery.to}`}
+                          aria-label="Custom drop-off point"
+                          className="w-full mt-2 pt-1.5 border-t border-rose-100 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
+                        />
+                      )}
                     </div>
                   </div>
                 )}
