@@ -1,0 +1,402 @@
+import {
+  NAIROBI_MOMBASA_TRIPS,
+  TOP_ROUTES_TOWNS,
+  getPointsForTown,
+  routesData,
+  uniqueDestinations,
+  uniqueOrigins,
+} from '../data/dreamlineData';
+import {
+  BookingRecord,
+  BusTrip,
+  ContactDetail,
+  DepartureWindow,
+  PassengerDetail,
+  SeatDefinition,
+  UserProfile,
+} from '../types/booking';
+
+const BOOKINGS_STORAGE_KEY = 'dreamline_bookings_v1';
+const PROFILE_STORAGE_KEY = 'dreamline_profile_v1';
+
+const ALL_KNOWN_TOWNS = Array.from(
+  new Set([...TOP_ROUTES_TOWNS, ...uniqueOrigins, ...uniqueDestinations])
+).sort();
+
+function townCode(town: string): string {
+  const map: Record<string, string> = {
+    Nairobi: 'NBO',
+    Mombasa: 'MSA',
+    Nakuru: 'NKR',
+    Kisumu: 'KSM',
+    Eldoret: 'ELD',
+    Kitale: 'KTL',
+    Malaba: 'MLB',
+    Kisii: 'KISII',
+    Homabay: 'H/BAY',
+    'Homa Bay': 'H/BAY',
+    Malindi: 'MLD',
+    Lamu: 'LAMU',
+    Kakamega: 'KKM',
+    Bungoma: 'BGM',
+    Busia: 'BSA',
+    Kericho: 'KRC',
+    Narok: 'NRK',
+    Meru: 'MRU',
+    Kitui: 'KTI',
+    Kilifi: 'KLF',
+    Kampala: 'KLA',
+    Voi: 'VOI',
+    'Mtito Andei': 'MTI',
+    Kaloleni: 'KLN',
+    Gede: 'GED',
+    Timboni: 'TMB',
+    Thika: 'THK',
+    Mtwapa: 'MTW',
+  };
+  if (map[town]) return map[town];
+  return town.slice(0, 3).toUpperCase();
+}
+
+function parseFareRange(fareStr: string): { min: number; mid: number; max: number } {
+  const nums = fareStr
+    .split('-')
+    .map((part) => Number(part.replace(/\D/g, '')))
+    .filter((n) => !Number.isNaN(n) && n > 0);
+  if (nums.length === 0) {
+    return { min: 1500, mid: 1800, max: 2100 };
+  }
+  const min = nums[0];
+  const max = nums.length > 1 ? nums[1] : min + 200;
+  const mid = Math.round((min + max) / 2 / 50) * 50;
+  return { min, mid, max };
+}
+
+export function searchTrips(from: string, to: string): BusTrip[] {
+  const cleanFrom = (from || 'Nairobi').trim();
+  const cleanTo = (to || 'Mombasa').trim();
+
+  if (
+    cleanFrom.toLowerCase() === 'nairobi' &&
+    cleanTo.toLowerCase() === 'mombasa'
+  ) {
+    return NAIROBI_MOMBASA_TRIPS;
+  }
+
+  // Match exact route or reverse route in routesData
+  const matchedRoute =
+    routesData.find(
+      (r) =>
+        r.origin.toLowerCase() === cleanFrom.toLowerCase() &&
+        r.destination.toLowerCase() === cleanTo.toLowerCase()
+    ) ??
+    routesData.find(
+      (r) =>
+        r.destination.toLowerCase() === cleanFrom.toLowerCase() &&
+        r.origin.toLowerCase() === cleanTo.toLowerCase()
+    );
+
+  const fromShort = townCode(cleanFrom);
+  const toShort = townCode(cleanTo);
+  const baseDistanceSeed = (cleanFrom.length * 17 + cleanTo.length * 23) % 5;
+
+  const fares = matchedRoute
+    ? parseFareRange(matchedRoute.fare)
+    : {
+        min: 1100 + baseDistanceSeed * 200,
+        mid: 1350 + baseDistanceSeed * 200,
+        max: 1600 + baseDistanceSeed * 200,
+      };
+
+  const durationLabel = matchedRoute ? matchedRoute.duration : '7h 45m';
+
+  const templates: Array<{
+    suffix: string;
+    dep: string;
+    period: 'morning' | 'afternoon' | 'evening';
+    arr: string;
+    coach: string;
+    rating: number;
+    seatsLeft: number;
+    booked: string[];
+  }> = [
+    {
+      suffix: '0730',
+      dep: '07:30 AM',
+      period: 'morning',
+      arr: '03:15 PM',
+      coach: 'EXECUTIVE MD',
+      rating: 4.5,
+      seatsLeft: 14,
+      booked: ['V2', 'V3', 'V5', '1', '2', '5', '6', '9', '10', '13', '14', '17', '21', '22', '25', '29'],
+    },
+    {
+      suffix: '1015',
+      dep: '10:15 AM',
+      period: 'morning',
+      arr: '06:20 PM',
+      coach: 'Futura 43',
+      rating: 4.3,
+      seatsLeft: 11,
+      booked: ['V2', 'V4', 'V6', '1', '3', '5', '7', '9', '11', '13', '15', '19', '21', '25', '29', '33'],
+    },
+    {
+      suffix: '1400',
+      dep: '02:00 PM',
+      period: 'afternoon',
+      arr: '10:10 PM',
+      coach: 'Futura',
+      rating: 4.1,
+      seatsLeft: 16,
+      booked: ['V3', 'V5', '2', '6', '8', '10', '12', '14', '16', '20', '22', '26', '30'],
+    },
+    {
+      suffix: '2045',
+      dep: '08:45 PM',
+      period: 'evening',
+      arr: '05:15 AM',
+      coach: 'EXECUTIVE MD',
+      rating: 4.4,
+      seatsLeft: 9,
+      booked: [
+        'V2', 'V3', 'V4', 'V5', 'V6',
+        '1', '2', '3', '5', '6', '8', '9', '10', '12', '13', '14', '16', '20', '21', '22', '30',
+      ],
+    },
+    {
+      suffix: '2130',
+      dep: '09:30 PM',
+      period: 'evening',
+      arr: '06:00 AM',
+      coach: 'Dream Sleeper VIP',
+      rating: 4.7,
+      seatsLeft: 6,
+      booked: [
+        'V2', 'V3', 'V4', 'V5', 'V6',
+        '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16',
+        '20', '21', '22', '23', '24', '25', '26', '29', '30',
+      ],
+    },
+  ];
+
+  return templates.map((tpl) => ({
+    id: `dl-${fromShort.toLowerCase()}-${toShort.toLowerCase()}-${tpl.suffix}`,
+    routeCode: `${fromShort} - ${toShort}`,
+    from: cleanFrom,
+    to: cleanTo,
+    departureTime: tpl.dep,
+    departurePeriod: tpl.period,
+    arrivalTime: tpl.arr,
+    duration: durationLabel,
+    coachName: tpl.coach,
+    rating: tpl.rating,
+    vipFare: fares.max,
+    businessFare: fares.mid,
+    normalFare: fares.min,
+    seatsLeft: tpl.seatsLeft,
+    isHighway: true,
+    boardingPoints: getPointsForTown(cleanFrom, 'boarding'),
+    droppingPoints: getPointsForTown(cleanTo, 'dropping'),
+    bookedSeatLabels: tpl.booked,
+    amenities: ['Free Wi-Fi', 'Power Outlets', 'Extra Legroom', 'VIP Seating'],
+  }));
+}
+
+export function filterTrips(
+  trips: BusTrip[],
+  filters: {
+    boardingPoint: string;
+    droppingPoint: string;
+    departureWindow: DepartureWindow;
+  }
+): BusTrip[] {
+  return trips.filter((trip) => {
+    if (
+      filters.boardingPoint &&
+      filters.boardingPoint !== 'all' &&
+      !trip.boardingPoints.includes(filters.boardingPoint)
+    ) {
+      return false;
+    }
+    if (
+      filters.droppingPoint &&
+      filters.droppingPoint !== 'all' &&
+      !trip.droppingPoints.includes(filters.droppingPoint)
+    ) {
+      return false;
+    }
+    if (
+      filters.departureWindow !== 'all' &&
+      trip.departurePeriod !== filters.departureWindow
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function calculateSeatsTotal(seats: SeatDefinition[]): number {
+  return seats.reduce((sum, s) => sum + s.price, 0);
+}
+
+export function formatKes(amount: number): string {
+  return amount.toLocaleString('en-KE');
+}
+
+export function formatDisplayDate(isoDate: string): string {
+  if (!isoDate) return '13 Dec, 2026';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return `${d} ${months[m - 1] || 'Dec'}, ${y}`;
+}
+
+export function filterTownSuggestions(query: string): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return ALL_KNOWN_TOWNS;
+  return ALL_KNOWN_TOWNS.filter((t) => t.toLowerCase().includes(q));
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: Record<string, string>;
+}
+
+export function validatePassengerAndContactForm(
+  passengers: PassengerDetail[],
+  contact: ContactDetail
+): ValidationResult {
+  const errors: Record<string, string> = {};
+
+  if (passengers.length === 0) {
+    errors.general = 'At least one passenger seat must be selected.';
+  }
+
+  passengers.forEach((p, idx) => {
+    if (!p.fullName.trim() || p.fullName.trim().length < 2) {
+      errors[`passenger_${idx}_fullName`] = 'Enter full passenger name.';
+    }
+    if (!p.idOrPassport.trim() || p.idOrPassport.trim().length < 5) {
+      errors[`passenger_${idx}_idOrPassport`] = 'Enter a valid ID or Passport number.';
+    }
+    if (!p.nationality.trim()) {
+      errors[`passenger_${idx}_nationality`] = 'Enter nationality.';
+    }
+    const ageNum = Number(p.age);
+    if (!p.age.trim() || Number.isNaN(ageNum) || ageNum < 1 || ageNum > 110) {
+      errors[`passenger_${idx}_age`] = 'Enter valid age (1–110).';
+    }
+  });
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(contact.email.trim())) {
+    errors.email = 'Enter a valid email address.';
+  }
+
+  const digits = contact.phoneNumber.replace(/\D/g, '');
+  if (digits.length < 9 || digits.length > 12) {
+    errors.phoneNumber = 'Enter a valid phone number (e.g. 712 345 678).';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function generateBookingRef(seed?: number): string {
+  const num = seed ?? Math.floor(100000 + Math.random() * 900000);
+  return `DL-${num}`;
+}
+
+export const SAMPLE_CONFIRMED_BOOKING: BookingRecord = {
+  bookingRef: 'DL-482910',
+  createdAt: '2026-12-12T18:30:00.000Z',
+  trip: NAIROBI_MOMBASA_TRIPS[0],
+  travelDate: '2026-12-13',
+  boardingPoint: 'Nairobi - River Road (Dreamline Terminal)',
+  droppingPoint: 'Mombasa - Mwembe Tayari Terminal',
+  passengers: [
+    {
+      seatLabel: '18',
+      seatClass: 'Business',
+      price: 1900,
+      fullName: 'Amina Wanjiku',
+      idOrPassport: '34819204',
+      nationality: 'Kenyan',
+      age: '28',
+      gender: 'Female',
+    },
+  ],
+  contact: {
+    email: 'amina.wanjiku@example.com',
+    countryCode: '+254 Kenya',
+    phoneNumber: '712345678',
+  },
+  totalAmount: 1900,
+  paymentMethod: 'M-Pesa',
+  status: 'Confirmed',
+};
+
+export function loadBookings(): BookingRecord[] {
+  if (typeof window === 'undefined') return [SAMPLE_CONFIRMED_BOOKING];
+  try {
+    const raw = window.localStorage.getItem(BOOKINGS_STORAGE_KEY);
+    if (!raw) {
+      window.localStorage.setItem(
+        BOOKINGS_STORAGE_KEY,
+        JSON.stringify([SAMPLE_CONFIRMED_BOOKING])
+      );
+      return [SAMPLE_CONFIRMED_BOOKING];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0
+      ? parsed
+      : [SAMPLE_CONFIRMED_BOOKING];
+  } catch {
+    return [SAMPLE_CONFIRMED_BOOKING];
+  }
+}
+
+export function saveBooking(record: BookingRecord): BookingRecord[] {
+  const existing = loadBookings();
+  const updated = [record, ...existing.filter((b) => b.bookingRef !== record.bookingRef)];
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return updated;
+}
+
+export function loadUserProfile(): UserProfile {
+  const fallback: UserProfile = {
+    name: 'Guest Traveler',
+    email: '',
+    phone: '',
+    idNumber: '',
+    signedIn: false,
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return fallback;
+    return { ...fallback, ...JSON.parse(raw) };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveUserProfile(profile: UserProfile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage errors
+  }
+}

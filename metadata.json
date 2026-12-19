@@ -1,0 +1,6 @@
+{
+  "name": "Dreamline Express — Online Bus Booking",
+  "description": "Book intercity bus tickets across Kenya with Dreamline Express powered by Travler and Voltic. Search routes, select VIP, Business, or Normal seats, and print e-tickets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
